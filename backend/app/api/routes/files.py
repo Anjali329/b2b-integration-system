@@ -1,0 +1,97 @@
+"""
+app/api/routes/files.py
+───────────────────────
+API endpoints for file uploads, metadata retrieval, and uploaded file history.
+"""
+from typing import List
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from sqlalchemy.orm import Session
+
+from app.database.session import get_db
+from app.schemas.file import (
+    FileListResponse,
+    FileMetadataResponse,
+    FileUploadResponse,
+)
+from app.schemas.transaction import ParseFileResponse
+from app.services.file_service import file_service
+from app.services.parser_service import parser_service
+
+router = APIRouter(tags=["Files"])
+
+
+@router.post(
+    "/upload",
+    response_model=FileUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload a transaction file",
+    description=(
+        "Uploads an EDI, XML, CSV, JSON, or TXT transaction file via multipart/form-data. "
+        "Validates format, checks file size, stores the file securely using a UUID filename, "
+        "calculates its SHA-256 hash, and detects duplicate uploads."
+    ),
+)
+async def upload_file(
+    file: UploadFile = File(..., description="File to upload (.xml, .csv, .json, .edi, .txt)"),
+    db: Session = Depends(get_db),
+) -> FileUploadResponse:
+    """Endpoint for uploading transaction files."""
+    db_file = await file_service.save_and_process_upload(file=file, db=db)
+    return FileUploadResponse(
+        success=True,
+        message="File uploaded and stored successfully.",
+        file=FileMetadataResponse.model_validate(db_file),
+    )
+
+
+@router.get(
+    "",
+    response_model=FileListResponse,
+    summary="List uploaded files",
+    description="Retrieves a paginated list of previously uploaded transaction files.",
+)
+def list_files(
+    skip: int = Query(0, ge=0, description="Number of records to skip"),
+    limit: int = Query(50, ge=1, le=100, description="Max number of records to return"),
+    db: Session = Depends(get_db),
+) -> FileListResponse:
+    """Endpoint to list all uploaded files with pagination."""
+    items, total = file_service.list_files(db=db, skip=skip, limit=limit)
+    return FileListResponse(
+        items=[FileMetadataResponse.model_validate(item) for item in items],
+        total=total,
+    )
+
+
+@router.get(
+    "/{file_id}",
+    response_model=FileMetadataResponse,
+    summary="Get file metadata by ID",
+    description="Retrieves metadata for a specific uploaded file by its database ID.",
+)
+def get_file(
+    file_id: int,
+    db: Session = Depends(get_db),
+) -> FileMetadataResponse:
+    """Endpoint to retrieve a specific uploaded file record."""
+    record = file_service.get_file_by_id(db=db, file_id=file_id)
+    return FileMetadataResponse.model_validate(record)
+
+
+@router.post(
+    "/{file_id}/parse",
+    response_model=ParseFileResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Parse an uploaded transaction file",
+    description=(
+        "Parses an already-uploaded XML, CSV, or JSON transaction file by file ID, "
+        "extracts transaction records, and normalizes them into the common transaction structure. "
+        "Returns normalized transactions, parsing errors, and warnings."
+    ),
+)
+def parse_file(
+    file_id: int,
+    db: Session = Depends(get_db),
+) -> ParseFileResponse:
+    """Endpoint to trigger parsing on an uploaded file."""
+    return parser_service.parse_file(db=db, file_id=file_id)
