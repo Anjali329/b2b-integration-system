@@ -18,6 +18,15 @@ from app.schemas.transaction import (
     ParsingErrorDetail,
     ParsingWarningDetail,
 )
+from app.schemas.validation import (
+    FileValidationHistoryResponse,
+    FileValidationResponse,
+    PersistedValidationErrorSchema,
+    TransactionValidationResult,
+    ValidationIssue,
+    ValidationRunHistoryItem,
+    ValidationSummary,
+)
 
 __all__ = [
     "DatabaseHealthResponse",
@@ -34,4 +43,11 @@ __all__ = [
     "ParseFileResponse",
     "ParsingErrorDetail",
     "ParsingWarningDetail",
+    "ValidationIssue",
+    "TransactionValidationResult",
+    "ValidationSummary",
+    "FileValidationResponse",
+    "PersistedValidationErrorSchema",
+    "ValidationRunHistoryItem",
+    "FileValidationHistoryResponse",
 ]

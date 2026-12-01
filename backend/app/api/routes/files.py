@@ -14,8 +14,13 @@ from app.schemas.file import (
     FileUploadResponse,
 )
 from app.schemas.transaction import ParseFileResponse
+from app.schemas.validation import (
+    FileValidationHistoryResponse,
+    FileValidationResponse,
+)
 from app.services.file_service import file_service
 from app.services.parser_service import parser_service
+from app.services.validation_service import validation_service
 
 router = APIRouter(tags=["Files"])
 
@@ -95,3 +100,37 @@ def parse_file(
 ) -> ParseFileResponse:
     """Endpoint to trigger parsing on an uploaded file."""
     return parser_service.parse_file(db=db, file_id=file_id)
+
+
+@router.post(
+    "/{file_id}/validate",
+    response_model=FileValidationResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Validate transactions in an uploaded file",
+    description=(
+        "Parses an uploaded XML, CSV, JSON, or ANSI X12 EDI 850 file, runs business "
+        "validation rules against each extracted CommonTransaction, persists an immutable "
+        "ValidationRun and ValidationError records, and returns structured results."
+    ),
+)
+def validate_file(
+    file_id: int,
+    db: Session = Depends(get_db),
+) -> FileValidationResponse:
+    """Endpoint to trigger parsing and business validation on an uploaded file."""
+    return validation_service.validate_file(db=db, file_id=file_id)
+
+
+@router.get(
+    "/{file_id}/validations",
+    response_model=FileValidationHistoryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get validation run history for a file",
+    description="Retrieves all historical validation runs and persisted issues for an uploaded file.",
+)
+def get_file_validations(
+    file_id: int,
+    db: Session = Depends(get_db),
+) -> FileValidationHistoryResponse:
+    """Endpoint to retrieve validation history for an uploaded file."""
+    return validation_service.get_file_validation_history(db=db, file_id=file_id)

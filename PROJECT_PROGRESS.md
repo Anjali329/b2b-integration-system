@@ -2,6 +2,63 @@
 
 ---
 
+## Phase 7 — Transaction Validation Engine
+
+**Status:** ✅ COMPLETE  
+**Date Completed:** 2026-12-01
+
+---
+
+### Overview of Phase 7
+
+Phase 7 implemented a reusable, format-agnostic **Transaction Validation Engine** that operates uniformly on normalized `CommonTransaction` records produced by the XML, CSV, JSON, and ANSI X12 EDI 850 parsers.
+
+Unlike parsing (which checks syntax and structure), validation enforces business rules, classifies each transaction as `VALID`, `INVALID`, or `WARNING`, aggregates mutually exclusive run summaries without double-counting, persists immutable `ValidationRun` and `ValidationError` history rows in PostgreSQL, and exposes validation and history endpoints on the existing file router.
+
+---
+
+### Key Design Decisions
+
+1. **Format-Agnostic Rule Execution:**
+   - All rules reside in `backend/app/validators/rules.py` and inspect only `CommonTransaction`, eliminating duplicate rule logic across XML, CSV, JSON, and EDI 850.
+2. **Mandatory vs. Advisory Distinction:**
+   - Mandatory checks (`TRANSACTION_ID_REQUIRED`, `SENDER_ID_REQUIRED`, `RECEIVER_ID_REQUIRED`, `TRANSACTION_DATE_REQUIRED`, `INVALID_TRANSACTION_DATE`, `PRODUCT_ID_REQUIRED`, `QUANTITY_REQUIRED`, `QUANTITY_NOT_NUMERIC`, `QUANTITY_MUST_BE_POSITIVE`) emit `severity="ERROR"` and mark the transaction `INVALID`.
+   - Justified advisory checks (`SAME_SENDER_AND_RECEIVER`, `FUTURE_TRANSACTION_DATE` > 365 days ahead) emit `severity="WARNING"` and mark the transaction `WARNING` without failing validity.
+3. **Status Vocabulary Policy:**
+   - Phases 1–6 do not define a restricted vocabulary of allowed transaction `status` strings, so no arbitrary status allowlist is enforced.
+4. **Database Reuse & Auditability:**
+   - Reused existing Phase 3 tables (`validation_runs`, `validation_errors`, `transactions`) without requiring any schema migration.
+   - Re-validating a file creates a new sequential `ValidationRun` (`run_number = 1, 2, ...`) while avoiding duplicate `Transaction` inserts.
+
+---
+
+### Files Created & Modified
+
+- **Created:**
+  - `backend/app/schemas/validation.py` — Validation issue, per-transaction result, summary, response, and history schemas.
+  - `backend/app/validators/rules.py` — Modular transaction validation rule functions.
+  - `backend/app/validators/engine.py` — `TransactionValidationEngine` and `validation_engine` singleton.
+  - `backend/app/services/validation_service.py` — `ValidationService` orchestrating parsing, rule evaluation, and PostgreSQL persistence.
+  - `backend/tests/test_validation_rules.py` — 21 unit tests for positive, negative, warning, and edge-case rules.
+  - `backend/tests/test_validation_engine.py` — 8 tests for single/multiple transactions, mixed statuses, and EDI 850 PO1 line preservation.
+  - `backend/tests/test_validation_api.py` — 7 integration tests for XML, CSV, JSON, EDI 850, DB persistence, history, 422/404 handling, and rollback.
+- **Modified:**
+  - `backend/app/validators/__init__.py` — Exported validation engine and rule functions.
+  - `backend/app/schemas/__init__.py` — Exported Phase 7 validation schemas.
+  - `backend/app/services/__init__.py` — Exported `validation_service` and `ValidationService`.
+  - `backend/app/api/routes/files.py` — Added `POST /{file_id}/validate` and `GET /{file_id}/validations`.
+  - `PROJECT_PROGRESS.md` — Documented Phase 7.
+
+---
+
+### Verification Summary
+
+- **Phase 7 Test Suites:** `36 / 36` passed (`test_validation_rules.py`, `test_validation_engine.py`, `test_validation_api.py`).
+- **Full Regression Suite (Phases 1–7):** `193 / 193` passed in `2.32s`.
+- **Live PostgreSQL Verification:** Verified `GET /api/v1/health/db`, `POST /api/v1/files/{id}/validate`, and `GET /api/files/{id}/validations` against PostgreSQL 16.2 (`b2b_validator`).
+
+---
+
 ## Phase 6 — ANSI X12 EDI Parser Development (850 Purchase Order)
 
 **Status:** ✅ COMPLETE  
