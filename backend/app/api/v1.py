@@ -1,0 +1,19 @@
+"""
+app/api/v1.py
+─────────────
+Root router for Version 1 (/api/v1) of the B2B Transaction Validator API.
+
+Aggregates all modular route handlers (health, system, and in future phases:
+transactions, validation, rules, partners, reports).
+"""
+from fastapi import APIRouter
+from app.api.routes.health import router as health_router
+from app.api.routes.system import router as system_router
+from app.api.routes.files import router as files_router
+
+api_v1_router = APIRouter()
+
+# Include versioned sub-routers
+api_v1_router.include_router(health_router)
+api_v1_router.include_router(system_router)
+api_v1_router.include_router(files_router, prefix="/files")
