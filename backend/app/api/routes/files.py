@@ -3,7 +3,7 @@ app/api/routes/files.py
 ───────────────────────
 API endpoints for file uploads, metadata retrieval, and uploaded file history.
 """
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ from app.schemas.file import (
     FileUploadResponse,
 )
 from app.schemas.transaction import ParseFileResponse
+from app.schemas.troubleshooting import FileTroubleshootingResponse
 from app.schemas.validation import (
     FileValidationHistoryResponse,
     FileValidationResponse,
@@ -22,6 +23,7 @@ from app.schemas.validation import (
 from app.services.duplicate_service import duplicate_service
 from app.services.file_service import file_service
 from app.services.parser_service import parser_service
+from app.services.troubleshooting_service import troubleshooting_service
 from app.services.validation_service import validation_service
 
 router = APIRouter(tags=["Files"])
@@ -154,3 +156,23 @@ def get_file_duplicates(
 ) -> FileDuplicateReportResponse:
     """Endpoint to retrieve duplicate transaction records for an uploaded file."""
     return duplicate_service.get_file_duplicates(db=db, file_id=file_id)
+
+
+@router.get(
+    "/{file_id}/troubleshoot",
+    response_model=FileTroubleshootingResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get troubleshooting guidance for a file",
+    description=(
+        "Generates human-readable explanations, possible causes, inspection checks, "
+        "and corrective actions for validation errors, warnings, and duplicate findings "
+        "associated with an uploaded file."
+    ),
+)
+def troubleshoot_file(
+    file_id: int,
+    run_id: Optional[int] = Query(None, ge=1, description="Optional specific validation run ID"),
+    db: Session = Depends(get_db),
+) -> FileTroubleshootingResponse:
+    """Endpoint to retrieve troubleshooting guidance for an uploaded file."""
+    return troubleshooting_service.troubleshoot_file(db=db, file_id=file_id, run_id=run_id)

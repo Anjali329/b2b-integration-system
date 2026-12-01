@@ -11,6 +11,7 @@ from app.api.routes.health import router as health_router
 from app.api.routes.system import router as system_router
 from app.api.routes.files import router as files_router
 from app.api.routes.duplicates import router as duplicates_router
+from app.api.routes.troubleshooting import router as troubleshooting_router
 
 api_v1_router = APIRouter()
 
@@ -19,3 +20,4 @@ api_v1_router.include_router(health_router)
 api_v1_router.include_router(system_router)
 api_v1_router.include_router(files_router, prefix="/files")
 api_v1_router.include_router(duplicates_router, prefix="/duplicates")
+api_v1_router.include_router(troubleshooting_router, prefix="/troubleshooting")

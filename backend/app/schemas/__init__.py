@@ -34,6 +34,15 @@ from app.schemas.duplicate import (
     DuplicateRecordItem,
     FileDuplicateReportResponse,
 )
+from app.schemas.troubleshooting import (
+    DuplicateTroubleshootingContext,
+    FileTroubleshootingResponse,
+    TransactionTroubleshootingResponse,
+    TroubleshootingCatalogResponse,
+    TroubleshootingGuidanceItem,
+    TroubleshootingRuleCatalogItem,
+    TroubleshootingSummary,
+)
 
 __all__ = [
     "DatabaseHealthResponse",
@@ -61,4 +70,11 @@ __all__ = [
     "DuplicateDetectionSummary",
     "FileDuplicateReportResponse",
     "CrossFileDuplicatesResponse",
+    "DuplicateTroubleshootingContext",
+    "FileTroubleshootingResponse",
+    "TransactionTroubleshootingResponse",
+    "TroubleshootingCatalogResponse",
+    "TroubleshootingGuidanceItem",
+    "TroubleshootingRuleCatalogItem",
+    "TroubleshootingSummary",
 ]

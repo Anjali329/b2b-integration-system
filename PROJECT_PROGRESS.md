@@ -2,6 +2,58 @@
 
 ---
 
+## Phase 9 — Transaction Troubleshooting Engine
+
+**Status:** ✅ COMPLETE  
+**Date Completed:** 2026-12-01
+
+---
+
+### Overview of Phase 9
+
+Phase 9 implemented a deterministic, read-only **Transaction Troubleshooting Engine** that translates Phase 7 validation errors/warnings and Phase 8 duplicate detection records (`WITHIN_FILE` and `CROSS_FILE`) into human-readable explanations, non-speculative possible causes, inspection checklists, and actionable corrective steps.
+
+---
+
+### Key Design Decisions
+
+1. **Deterministic Python Rule Catalog (`app/troubleshooting/catalog.py`):**
+   - Covers all 11 Phase 7 validation/warning codes and both actual Phase 8 duplicate types (`WITHIN_FILE`, `CROSS_FILE`) with zero database migrations and zero external LLM dependencies.
+   - Unsupported/unknown error codes return safe `FALLBACK` guidance preserving existing descriptions and suggested resolutions without fabricating root causes.
+2. **Separate Classifications (`ERROR`, `WARNING`, `DUPLICATE`) & `NOT_VALIDATED` Status:**
+   - Results and summaries count `error_count`, `warning_count`, and `duplicate_count` strictly separately.
+   - Files with no validation history return `troubleshooting_status="NOT_VALIDATED"` rather than `HEALTHY`.
+3. **Bidirectional Duplicate Traceability:**
+   - File-level troubleshooting surfaces cross-file duplicate context from **either** the original file (`role_in_issue="ORIGINAL"`) or the duplicate file (`role_in_issue="DUPLICATE"`).
+   - Transaction-level troubleshooting correlates duplicates using both `original_transaction_record_id` and `duplicate_transaction_record_id` primary keys and scopes EDI 850 `PO1` line errors accurately.
+
+---
+
+### Files Created & Modified
+
+- **Created:**
+  - `backend/app/schemas/troubleshooting.py` — Guidance, duplicate context, summary, catalog, and response schemas.
+  - `backend/app/troubleshooting/catalog.py` — Deterministic rule catalog (13 entries).
+  - `backend/app/troubleshooting/engine.py` — Stateless `TroubleshootingEngine`.
+  - `backend/app/services/troubleshooting_service.py` — Read-only `TroubleshootingService`.
+  - `backend/app/api/routes/troubleshooting.py` — `GET /rules`, `GET /runs/{run_id}`, `GET /transactions/{transaction_record_id}`.
+  - `backend/tests/test_troubleshooting_engine.py` — 7 unit tests.
+  - `backend/tests/test_troubleshooting_api.py` — 7 API and DB integration tests.
+- **Modified:**
+  - `backend/app/troubleshooting/__init__.py`, `backend/app/schemas/__init__.py`, `backend/app/services/__init__.py` — Package exports.
+  - `backend/app/api/routes/files.py` — Added `GET /{file_id}/troubleshoot`.
+  - `backend/app/api/routes/__init__.py`, `backend/app/api/v1.py`, `backend/app/main.py` — Mounted `/api/troubleshooting` and `/api/v1/troubleshooting`.
+
+---
+
+### Verification Summary
+
+- **Phase 9 Test Suites:** `14 / 14` passed (`test_troubleshooting_engine.py`, `test_troubleshooting_api.py`).
+- **Full Regression Suite (Phases 1–9):** `228 / 228` passed.
+- **Live PostgreSQL 16.2 Verification:** Verified `NOT_VALIDATED`, `HEALTHY`, `ISSUES_FOUND`, cross-file `ORIGINAL`/`DUPLICATE` views, and transaction-level diagnosis cleanly against `b2b_validator`.
+
+---
+
 ## Phase 8 — Duplicate Transaction Detection
 
 **Status:** ✅ COMPLETE  
