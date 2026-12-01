@@ -280,49 +280,54 @@ class EDIParser(BaseParser):
             )
             return result
 
-        # 6.3 Check ST01 Transaction Set Type FIRST (e.g. 850 vs unsupported 810/856)
-        st_seg = segments[st_pos]
-        st_type = st_seg.get_element(1)
-        if st_type != "850":
-            result.add_error(
-                code="UNSUPPORTED_TRANSACTION_TYPE",
-                message=(
-                    f"Transaction set '{st_type}' is not supported in Phase 6. "
-                    "Phase 6 supports ANSI X12 850 Purchase Order transactions."
-                ),
-                source_location=f"Segment {st_seg.segment_index} (ST)",
-                field_name="ST01",
-            )
-            return result
+        # 6.3 Collect all ST..SE transaction set blocks inside GS..GE
+        st_positions = [
+            i for i, sid in enumerate(segment_ids) if gs_pos < i < ge_pos and sid == "ST"
+        ]
+        se_positions = [
+            i for i, sid in enumerate(segment_ids) if gs_pos < i < ge_pos and sid == "SE"
+        ]
 
-        # 6.4 Now check 850-specific required segments: BEG and PO1
-        for req in ["BEG", "PO1"]:
-            if req not in segment_ids:
-                result.add_error(
-                    code=f"MISSING_{req}",
-                    message=f"Required segment '{req}' is missing from the 850 Purchase Order document.",
-                    source_location=f"Expected segment {req}",
-                    field_name=req,
-                )
-
-        if "BEG" not in segment_ids or "PO1" not in segment_ids:
-            return result
-
-        beg_pos = segment_ids.index("BEG")
-        if not (st_pos < beg_pos < se_pos):
+        if not st_positions or not se_positions or len(st_positions) != len(se_positions):
             result.add_error(
                 code="MALFORMED_EDI",
-                message="BEG segment must appear inside the transaction set between ST and SE.",
-                source_location=f"Segment {segments[beg_pos].segment_index} (BEG)",
+                message="Unmatched or misplaced ST/SE transaction set envelope segments within GS..GE.",
+                source_location="Transaction set envelope",
             )
             return result
 
-        # 8. Control Number & Trailer Count Validation
+        st_se_pairs: List[Tuple[int, int]] = list(zip(st_positions, se_positions))
+        for idx_pair, (cur_st_pos, cur_se_pos) in enumerate(st_se_pairs):
+            if cur_st_pos >= cur_se_pos:
+                result.add_error(
+                    code="MALFORMED_EDI",
+                    message="ST segment must appear before its matching SE segment.",
+                    source_location=f"Segment {segments[cur_st_pos].segment_index} (ST)",
+                )
+                return result
+            if idx_pair + 1 < len(st_se_pairs) and st_se_pairs[idx_pair + 1][0] < cur_se_pos:
+                result.add_error(
+                    code="MALFORMED_EDI",
+                    message="Overlapping ST..SE transaction set envelopes detected.",
+                    source_location=f"Segment {segments[st_se_pairs[idx_pair + 1][0]].segment_index} (ST)",
+                )
+                return result
+
+        # Check for stray BEG placed outside any ST..SE envelope
+        for idx_seg, sid in enumerate(segment_ids):
+            if sid == "BEG" and not any(s < idx_seg < e for s, e in st_se_pairs):
+                result.add_error(
+                    code="MALFORMED_EDI",
+                    message="BEG segment must appear inside the transaction set between ST and SE.",
+                    source_location=f"Segment {segments[idx_seg].segment_index} (BEG)",
+                )
+                return result
+
+        # 8. Envelope Control Number & Count Validation (ISA/IEA, GS/GE)
         isa_seg = segments[isa_pos]
         ge_seg = segments[ge_pos]
         iea_seg = segments[iea_pos]
         gs_seg = segments[gs_pos]
-        se_seg = segments[se_pos]
 
         # 8.1 Interchange Control Number (ISA13 vs IEA02)
         isa13 = isa_seg.get_element(13)
@@ -352,48 +357,10 @@ class EDIParser(BaseParser):
                 field_name="GE02",
             )
 
-        # 8.3 Transaction Set Control Number (ST02 vs SE02)
-        st02 = st_seg.get_element(2)
-        se02 = se_seg.get_element(2)
-        if st02 != se02:
-            result.add_error(
-                code="CONTROL_NUMBER_MISMATCH",
-                message=(
-                    f"Transaction set control number mismatch: ST02 '{st02}' "
-                    f"does not match SE02 '{se02}'."
-                ),
-                source_location=f"Segment {se_seg.segment_index} (SE)",
-                field_name="SE02",
-            )
-
-        # 8.4 SE01 Segment Count (from ST through SE inclusive)
-        se01_raw = se_seg.get_element(1)
-        try:
-            expected_se_count = int(se01_raw)
-            actual_se_count = (se_pos - st_pos) + 1
-            if expected_se_count != actual_se_count:
-                result.add_error(
-                    code="INVALID_SEGMENT_COUNT",
-                    message=(
-                        f"Transaction set segment count mismatch: SE01 declares {expected_se_count} "
-                        f"segments, but actual count from ST to SE is {actual_se_count}."
-                    ),
-                    source_location=f"Segment {se_seg.segment_index} (SE)",
-                    field_name="SE01",
-                )
-        except ValueError:
-            result.add_error(
-                code="INVALID_SEGMENT_COUNT",
-                message=f"SE01 count value '{se01_raw}' is not a valid integer.",
-                source_location=f"Segment {se_seg.segment_index} (SE)",
-                field_name="SE01",
-            )
-
         # 8.5 GE01 Transaction Set Count in Functional Group
         ge01_raw = ge_seg.get_element(1)
         try:
             expected_ge_count = int(ge01_raw)
-            # Count ST segments between GS and GE
             actual_ge_count = sum(1 for s in segments[gs_pos:ge_pos] if s.segment_id == "ST")
             if expected_ge_count != actual_ge_count:
                 result.add_error(
@@ -417,7 +384,6 @@ class EDIParser(BaseParser):
         iea01_raw = iea_seg.get_element(1)
         try:
             expected_iea_count = int(iea01_raw)
-            # Count GS segments in interchange
             actual_iea_count = sum(1 for s in segments if s.segment_id == "GS")
             if expected_iea_count != actual_iea_count:
                 result.add_error(
@@ -437,164 +403,229 @@ class EDIParser(BaseParser):
                 field_name="IEA01",
             )
 
-        # If control count or number errors were found, we continue to extract records
-        # if possible so that callers receive full troubleshooting diagnostics.
-
-        # 9. Extract Shared Header Information
+        # 9. Extract Shared Interchange/Group Header Information
         sender_id = isa_seg.get_element(6) or gs_seg.get_element(2) or None
         receiver_id = isa_seg.get_element(8) or gs_seg.get_element(3) or None
 
-        beg_seg = segments[beg_pos]
-        po_number = beg_seg.get_element(3)
-        po_type = beg_seg.get_element(2)
-        raw_po_date = beg_seg.get_element(5)
+        # Process each ST..SE transaction set sequentially
+        for st_idx, (st_pos, se_pos) in enumerate(st_se_pairs):
+            st_seg = segments[st_pos]
+            se_seg = segments[se_pos]
+            st_slice = segments[st_pos : se_pos + 1]
+            st_slice_ids = [s.segment_id for s in st_slice]
 
-        if not po_number:
-            result.add_error(
-                code="MISSING_BEG",
-                message="BEG segment is missing required Purchase Order Number (BEG03).",
-                source_location=f"Segment {beg_seg.segment_index} (BEG)",
-                field_name="BEG03",
-            )
-
-        po_date_normalized = None
-        if raw_po_date:
-            po_date_normalized, date_err = self.normalize_edi_date(raw_po_date)
-            if date_err:
-                result.add_warning(
-                    code="INVALID_DATE",
-                    message=f"Date '{raw_po_date}' in BEG05 could not be normalized: {date_err}",
-                    source_location=f"Segment {beg_seg.segment_index} (BEG)",
-                    field_name="BEG05",
-                )
-                po_date_normalized = raw_po_date
-        else:
-            result.add_warning(
-                code="MISSING_DATE",
-                message="BEG segment does not specify a purchase order date (BEG05).",
-                source_location=f"Segment {beg_seg.segment_index} (BEG)",
-                field_name="BEG05",
-            )
-
-        # Collect REF reference identifiers
-        ref_dict: Dict[str, str] = {}
-        for s in segments[st_pos:se_pos]:
-            if s.segment_id == "REF":
-                ref_qual = s.get_element(1)
-                ref_val = s.get_element(2)
-                if ref_qual:
-                    ref_dict[ref_qual] = ref_val
-
-        # Collect N1 party information (e.g. Buyer 'BY', Seller 'SE')
-        party_dict: Dict[str, Dict[str, str]] = {}
-        for s in segments[st_pos:se_pos]:
-            if s.segment_id == "N1":
-                party_role = s.get_element(1)
-                party_name = s.get_element(2)
-                id_code_qual = s.get_element(3)
-                id_code = s.get_element(4)
-                if party_role:
-                    party_dict[party_role] = {
-                        "name": party_name,
-                        "id_qualifier": id_code_qual,
-                        "id": id_code,
-                    }
-
-        # 10. Extract PO1 Line Items
-        po1_segments = [s for s in segments[st_pos:se_pos] if s.segment_id == "PO1"]
-        if not po1_segments:
-            result.add_error(
-                code="MISSING_PO1",
-                message="No purchase order line items (PO1 segments) found in the 850 transaction set.",
-                source_location=f"Transaction set {st02}",
-                field_name="PO1",
-            )
-            return result
-
-        # 11. Normalize PO1 Line Items to CommonTransaction
-        for idx, po1 in enumerate(po1_segments):
-            line_no = po1.get_element(1) or str(idx + 1)
-            raw_qty = po1.get_element(2)
-            uom = po1.get_element(3)
-            unit_price = po1.get_element(4)
-
-            # Extract Product ID from PO1 qualifier/value pairs
-            # Pairs start at elements[6], elements[7], then 8, 9, etc.
-            product_id: Optional[str] = None
-            product_qualifier: Optional[str] = None
-
-            elem_len = len(po1.elements)
-            for pair_idx in range(6, elem_len, 2):
-                if pair_idx < elem_len and pair_idx + 1 < elem_len:
-                    qual = po1.elements[pair_idx].strip().upper()
-                    val = po1.elements[pair_idx + 1].strip()
-                    if qual in self.PRODUCT_QUALIFIERS or not product_id:
-                        product_qualifier = qual
-                        product_id = val
-                        if qual in self.PRODUCT_QUALIFIERS:
-                            break
-
-            # Fallback if no qualifier pair was found
-            if not product_id and elem_len > 7:
-                product_id = po1.elements[7].strip()
-
-            if not product_id:
-                result.add_warning(
-                    code="MISSING_PRODUCT_ID",
-                    message=f"PO1 line {line_no} does not contain a recognized product identifier.",
-                    source_location=f"Segment {po1.segment_index} (PO1 line {line_no})",
-                    field_name="PO107",
-                )
-
-            # Parse quantity
-            parsed_qty, qty_err = self.parse_numeric_quantity(
-                raw_qty,
-                source_location=f"PO1 line {line_no}",
-            )
-            if qty_err:
+            # Check ST01 Transaction Set Type (e.g. 850 vs unsupported 810/856)
+            st_type = st_seg.get_element(1)
+            if st_type != "850":
                 result.add_error(
-                    code="INVALID_QUANTITY",
-                    message=qty_err,
-                    source_location=f"Segment {po1.segment_index} (PO1 line {line_no})",
-                    field_name="PO102",
+                    code="UNSUPPORTED_TRANSACTION_TYPE",
+                    message=(
+                        f"Transaction set '{st_type}' is not supported in Phase 6. "
+                        "Phase 6 supports ANSI X12 850 Purchase Order transactions."
+                    ),
+                    source_location=f"Segment {st_seg.segment_index} (ST)",
+                    field_name="ST01",
                 )
                 continue
 
-            # Assemble raw_data dictionary preserving rich EDI metadata
-            raw_data: Dict[str, Any] = {
-                "transaction_type": "850",
-                "purchase_order_type": po_type,
-                "po_line_number": line_no,
-                "unit_of_measure": uom,
-                "unit_price": unit_price,
-                "product_qualifier": product_qualifier,
-                "reference_information": ref_dict,
-                "parties": party_dict,
-                "interchange_control_number": isa13,
-                "group_control_number": gs06,
-                "transaction_set_control_number": st02,
-                "raw_segment_elements": po1.elements,
-            }
+            # Check 850-specific required segments: BEG and PO1 within this ST..SE
+            missing_inner = False
+            for req in ["BEG", "PO1"]:
+                if req not in st_slice_ids:
+                    result.add_error(
+                        code=f"MISSING_{req}",
+                        message=f"Required segment '{req}' is missing from the 850 Purchase Order document.",
+                        source_location=f"Expected segment {req}",
+                        field_name=req,
+                    )
+                    missing_inner = True
+            if missing_inner:
+                continue
 
-            # Build CommonTransaction
-            try:
-                tx_record = CommonTransaction(
-                    transaction_id=po_number or f"PO_UNKNOWN_{line_no}",
-                    sender_id=sender_id,
-                    receiver_id=receiver_id,
-                    transaction_date=po_date_normalized,
-                    product_id=product_id,
-                    quantity=parsed_qty,
-                    status="ACTIVE",
-                    source_location=f"PO1 line {line_no}",
-                    raw_data=raw_data,
-                )
-                result.transactions.append(tx_record)
-            except Exception as exc:
+            # 8.3 Transaction Set Control Number (ST02 vs SE02)
+            st02 = st_seg.get_element(2)
+            se02 = se_seg.get_element(2)
+            if st02 != se02:
                 result.add_error(
-                    code="TRANSACTION_CONSTRUCTION_ERROR",
-                    message=f"Failed to construct normalized transaction for PO1 line {line_no}: {exc}",
+                    code="CONTROL_NUMBER_MISMATCH",
+                    message=(
+                        f"Transaction set control number mismatch: ST02 '{st02}' "
+                        f"does not match SE02 '{se02}'."
+                    ),
+                    source_location=f"Segment {se_seg.segment_index} (SE)",
+                    field_name="SE02",
+                )
+
+            # 8.4 SE01 Segment Count (from ST through SE inclusive)
+            se01_raw = se_seg.get_element(1)
+            try:
+                expected_se_count = int(se01_raw)
+                actual_se_count = (se_pos - st_pos) + 1
+                if expected_se_count != actual_se_count:
+                    result.add_error(
+                        code="INVALID_SEGMENT_COUNT",
+                        message=(
+                            f"Transaction set segment count mismatch: SE01 declares {expected_se_count} "
+                            f"segments, but actual count from ST to SE is {actual_se_count}."
+                        ),
+                        source_location=f"Segment {se_seg.segment_index} (SE)",
+                        field_name="SE01",
+                    )
+            except ValueError:
+                result.add_error(
+                    code="INVALID_SEGMENT_COUNT",
+                    message=f"SE01 count value '{se01_raw}' is not a valid integer.",
+                    source_location=f"Segment {se_seg.segment_index} (SE)",
+                    field_name="SE01",
+                )
+
+            beg_seg = next(s for s in st_slice if s.segment_id == "BEG")
+            po_number = beg_seg.get_element(3)
+            po_type = beg_seg.get_element(2)
+            raw_po_date = beg_seg.get_element(5)
+
+            if not po_number:
+                result.add_error(
+                    code="MISSING_BEG",
+                    message="BEG segment is missing required Purchase Order Number (BEG03).",
+                    source_location=f"Segment {beg_seg.segment_index} (BEG)",
+                    field_name="BEG03",
+                )
+
+            po_date_normalized = None
+            if raw_po_date:
+                po_date_normalized, date_err = self.normalize_edi_date(raw_po_date)
+                if date_err:
+                    result.add_warning(
+                        code="INVALID_DATE",
+                        message=f"Date '{raw_po_date}' in BEG05 could not be normalized: {date_err}",
+                        source_location=f"Segment {beg_seg.segment_index} (BEG)",
+                        field_name="BEG05",
+                    )
+                    po_date_normalized = raw_po_date
+            else:
+                result.add_warning(
+                    code="MISSING_DATE",
+                    message="BEG segment does not specify a purchase order date (BEG05).",
+                    source_location=f"Segment {beg_seg.segment_index} (BEG)",
+                    field_name="BEG05",
+                )
+
+            # Collect REF reference identifiers within this ST..SE
+            ref_dict: Dict[str, str] = {}
+            for s in segments[st_pos:se_pos]:
+                if s.segment_id == "REF":
+                    ref_qual = s.get_element(1)
+                    ref_val = s.get_element(2)
+                    if ref_qual:
+                        ref_dict[ref_qual] = ref_val
+
+            # Collect N1 party information (e.g. Buyer 'BY', Seller 'SE') within this ST..SE
+            party_dict: Dict[str, Dict[str, str]] = {}
+            for s in segments[st_pos:se_pos]:
+                if s.segment_id == "N1":
+                    party_role = s.get_element(1)
+                    party_name = s.get_element(2)
+                    id_code_qual = s.get_element(3)
+                    id_code = s.get_element(4)
+                    if party_role:
+                        party_dict[party_role] = {
+                            "name": party_name,
+                            "id_qualifier": id_code_qual,
+                            "id": id_code,
+                        }
+
+            # 10. Extract PO1 Line Items
+            po1_segments = [s for s in segments[st_pos:se_pos] if s.segment_id == "PO1"]
+            if not po1_segments:
+                result.add_error(
+                    code="MISSING_PO1",
+                    message="No purchase order line items (PO1 segments) found in the 850 transaction set.",
+                    source_location=f"Transaction set {st02}",
+                    field_name="PO1",
+                )
+                continue
+
+            # 11. Normalize PO1 Line Items to CommonTransaction
+            for idx, po1 in enumerate(po1_segments):
+                line_no = po1.get_element(1) or str(idx + 1)
+                raw_qty = po1.get_element(2)
+                uom = po1.get_element(3)
+                unit_price = po1.get_element(4)
+
+                # Extract Product ID from PO1 qualifier/value pairs
+                product_id: Optional[str] = None
+                product_qualifier: Optional[str] = None
+
+                elem_len = len(po1.elements)
+                for pair_idx in range(6, elem_len, 2):
+                    if pair_idx < elem_len and pair_idx + 1 < elem_len:
+                        qual = po1.elements[pair_idx].strip().upper()
+                        val = po1.elements[pair_idx + 1].strip()
+                        if qual in self.PRODUCT_QUALIFIERS or not product_id:
+                            product_qualifier = qual
+                            product_id = val
+                            if qual in self.PRODUCT_QUALIFIERS:
+                                break
+
+                if not product_id and elem_len > 7:
+                    product_id = po1.elements[7].strip()
+
+                if not product_id:
+                    result.add_warning(
+                        code="MISSING_PRODUCT_ID",
+                        message=f"PO1 line {line_no} does not contain a recognized product identifier.",
+                        source_location=f"Segment {po1.segment_index} (PO1 line {line_no})",
+                        field_name="PO107",
+                    )
+
+                parsed_qty, qty_err = self.parse_numeric_quantity(
+                    raw_qty,
                     source_location=f"PO1 line {line_no}",
                 )
+                if qty_err:
+                    result.add_error(
+                        code="INVALID_QUANTITY",
+                        message=qty_err,
+                        source_location=f"Segment {po1.segment_index} (PO1 line {line_no})",
+                        field_name="PO102",
+                    )
+                    continue
+
+                raw_data: Dict[str, Any] = {
+                    "transaction_type": "850",
+                    "purchase_order_type": po_type,
+                    "po_line_number": line_no,
+                    "unit_of_measure": uom,
+                    "unit_price": unit_price,
+                    "product_qualifier": product_qualifier,
+                    "reference_information": ref_dict,
+                    "parties": party_dict,
+                    "interchange_control_number": isa13,
+                    "group_control_number": gs06,
+                    "transaction_set_control_number": st02,
+                    "transaction_set_index": st_idx,
+                    "raw_segment_elements": po1.elements,
+                }
+
+                try:
+                    tx_record = CommonTransaction(
+                        transaction_id=po_number or f"PO_UNKNOWN_{line_no}",
+                        sender_id=sender_id,
+                        receiver_id=receiver_id,
+                        transaction_date=po_date_normalized,
+                        product_id=product_id,
+                        quantity=parsed_qty,
+                        status="ACTIVE",
+                        source_location=f"PO1 line {line_no}",
+                        raw_data=raw_data,
+                    )
+                    result.transactions.append(tx_record)
+                except Exception as exc:
+                    result.add_error(
+                        code="TRANSACTION_CONSTRUCTION_ERROR",
+                        message=f"Failed to construct normalized transaction for PO1 line {line_no}: {exc}",
+                        source_location=f"PO1 line {line_no}",
+                    )
 
         return result

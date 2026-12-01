@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
+from app.schemas.duplicate import FileDuplicateReportResponse
 from app.schemas.file import (
     FileListResponse,
     FileMetadataResponse,
@@ -18,6 +19,7 @@ from app.schemas.validation import (
     FileValidationHistoryResponse,
     FileValidationResponse,
 )
+from app.services.duplicate_service import duplicate_service
 from app.services.file_service import file_service
 from app.services.parser_service import parser_service
 from app.services.validation_service import validation_service
@@ -134,3 +136,21 @@ def get_file_validations(
 ) -> FileValidationHistoryResponse:
     """Endpoint to retrieve validation history for an uploaded file."""
     return validation_service.get_file_validation_history(db=db, file_id=file_id)
+
+
+@router.get(
+    "/{file_id}/duplicates",
+    response_model=FileDuplicateReportResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get duplicate transaction report for a file",
+    description=(
+        "Retrieves duplicate detection summary counts and persisted duplicate traceability "
+        "records associated with an uploaded file."
+    ),
+)
+def get_file_duplicates(
+    file_id: int,
+    db: Session = Depends(get_db),
+) -> FileDuplicateReportResponse:
+    """Endpoint to retrieve duplicate transaction records for an uploaded file."""
+    return duplicate_service.get_file_duplicates(db=db, file_id=file_id)

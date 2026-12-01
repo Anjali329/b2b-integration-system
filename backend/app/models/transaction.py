@@ -44,6 +44,8 @@ class Transaction(Base):
     )
     # Non-unique index allows duplicates to exist for detection
     transaction_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    # Normalized uppercase/trimmed key for fast indexed cross-file duplicate lookup
+    normalized_transaction_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)
     transaction_type: Mapped[str] = mapped_column(String(50), nullable=False, index=True)  # e.g., '850', '837P', 'ORDER'
     sender_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)
     receiver_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)

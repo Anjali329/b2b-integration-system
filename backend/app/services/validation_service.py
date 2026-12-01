@@ -23,6 +23,7 @@ from app.models.transaction import Transaction
 from app.models.uploaded_file import UploadedFile
 from app.models.validation_error import ValidationError
 from app.models.validation_run import ValidationRun
+from app.schemas.duplicate import DuplicateDetectionSummary, DuplicateRecordItem
 from app.schemas.transaction import CommonTransaction, ParseFileResponse
 from app.schemas.validation import (
     FileValidationHistoryResponse,
@@ -32,7 +33,9 @@ from app.schemas.validation import (
     ValidationRunHistoryItem,
     ValidationSummary,
 )
+from app.services.duplicate_service import duplicate_service
 from app.services.parser_service import parser_service
+from app.validators.duplicate_detector import normalize_identifier
 from app.validators.engine import TransactionValidationEngine, validation_engine
 from app.validators.rules import parse_transaction_date_value
 
@@ -152,34 +155,51 @@ class ValidationService:
                     )
 
             # Persist normalized Transaction rows on first validation pass for this file
-            existing_tx_count = int(
+            existing_txs = list(
                 db.execute(
-                    select(func.count(Transaction.id)).where(
-                        Transaction.uploaded_file_id == file_id
-                    )
-                ).scalar_one()
+                    select(Transaction)
+                    .where(Transaction.uploaded_file_id == file_id)
+                    .order_by(Transaction.id.asc())
+                )
+                .scalars()
+                .all()
             )
-            if existing_tx_count == 0:
+            if not existing_txs:
+                persisted_transactions: List[Transaction] = []
                 for tx_result in results:
                     tx = tx_result.transaction
                     raw_data = tx.raw_data if isinstance(tx.raw_data, dict) else {}
                     tx_type = str(
                         raw_data.get("transaction_type") or parse_result.file_format or "UNKNOWN"
                     )[:50]
-                    db.add(
-                        Transaction(
-                            uploaded_file_id=file_id,
-                            transaction_id=(tx.transaction_id or "UNKNOWN")[:100],
-                            transaction_type=tx_type,
-                            sender_id=tx.sender_id[:100] if tx.sender_id else None,
-                            receiver_id=tx.receiver_id[:100] if tx.receiver_id else None,
-                            transaction_date=_safe_db_datetime(tx.transaction_date),
-                            product_id=tx.product_id[:100] if tx.product_id else None,
-                            quantity=_safe_db_quantity(tx.quantity),
-                            status=tx_result.status[:30],
-                            raw_data=tx.raw_data,
-                        )
+                    raw_tx_id = (tx.transaction_id or "UNKNOWN")[:100]
+                    tx_row = Transaction(
+                        uploaded_file_id=file_id,
+                        transaction_id=raw_tx_id,
+                        normalized_transaction_id=normalize_identifier(raw_tx_id)[:100] or None,
+                        transaction_type=tx_type,
+                        sender_id=tx.sender_id[:100] if tx.sender_id else None,
+                        receiver_id=tx.receiver_id[:100] if tx.receiver_id else None,
+                        transaction_date=_safe_db_datetime(tx.transaction_date),
+                        product_id=tx.product_id[:100] if tx.product_id else None,
+                        quantity=_safe_db_quantity(tx.quantity),
+                        status=tx_result.status[:30],
+                        raw_data=tx.raw_data,
                     )
+                    db.add(tx_row)
+                    persisted_transactions.append(tx_row)
+                db.flush()  # Assign primary keys before linking DuplicateRecord rows
+            else:
+                persisted_transactions = existing_txs
+
+            # Execute Phase 8 duplicate detection (within-file + cross-file) & persist idempotently
+            duplicate_summary, duplicate_items = duplicate_service.detect_and_persist_for_run(
+                db=db,
+                file_id=file_id,
+                validation_run_id=validation_run.id,
+                transactions=parse_result.transactions,
+                persisted_transactions=persisted_transactions,
+            )
 
             db.commit()
             db.refresh(validation_run)
@@ -213,6 +233,8 @@ class ValidationService:
             results=results,
             parsing_errors=parse_result.errors,
             parsing_warnings=parse_result.warnings,
+            duplicate_summary=duplicate_summary,
+            duplicates=duplicate_items,
         )
 
     def get_file_validation_history(

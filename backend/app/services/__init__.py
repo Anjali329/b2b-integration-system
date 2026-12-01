@@ -4,6 +4,7 @@ from app.services.system_service import system_service, SystemService
 from app.services.file_service import file_service, FileService
 from app.services.parser_service import parser_service, ParserService
 from app.services.validation_service import validation_service, ValidationService
+from app.services.duplicate_service import duplicate_service, DuplicateService
 
 __all__ = [
     "health_service",
@@ -16,4 +17,6 @@ __all__ = [
     "ParserService",
     "validation_service",
     "ValidationService",
+    "duplicate_service",
+    "DuplicateService",
 ]

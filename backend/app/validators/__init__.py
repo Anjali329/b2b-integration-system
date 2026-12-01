@@ -12,6 +12,13 @@ from app.validators.rules import (
     validate_transaction_id,
 )
 
+from app.validators.duplicate_detector import (
+    DuplicateDetector,
+    build_transaction_identity,
+    duplicate_detector,
+    normalize_identifier,
+)
+
 __all__ = [
     "TransactionValidationEngine",
     "validation_engine",
@@ -24,4 +31,8 @@ __all__ = [
     "validate_product_id",
     "validate_quantity",
     "validate_business_consistency",
+    "DuplicateDetector",
+    "duplicate_detector",
+    "build_transaction_identity",
+    "normalize_identifier",
 ]

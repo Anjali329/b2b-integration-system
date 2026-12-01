@@ -28,6 +28,13 @@ from app.schemas.validation import (
     ValidationSummary,
 )
 
+from app.schemas.duplicate import (
+    CrossFileDuplicatesResponse,
+    DuplicateDetectionSummary,
+    DuplicateRecordItem,
+    FileDuplicateReportResponse,
+)
+
 __all__ = [
     "DatabaseHealthResponse",
     "ErrorDetail",
@@ -50,4 +57,8 @@ __all__ = [
     "PersistedValidationErrorSchema",
     "ValidationRunHistoryItem",
     "FileValidationHistoryResponse",
+    "DuplicateRecordItem",
+    "DuplicateDetectionSummary",
+    "FileDuplicateReportResponse",
+    "CrossFileDuplicatesResponse",
 ]

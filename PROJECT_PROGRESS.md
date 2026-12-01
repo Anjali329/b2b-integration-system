@@ -2,6 +2,65 @@
 
 ---
 
+## Phase 8 — Duplicate Transaction Detection
+
+**Status:** ✅ COMPLETE  
+**Date Completed:** 2026-12-01
+
+---
+
+### Overview of Phase 8
+
+Phase 8 implemented a format-agnostic **Duplicate Transaction Detection** system covering both **within-file** (`WITHIN_FILE`) and **cross-file** (`CROSS_FILE`) duplicate detection across XML, CSV, JSON, and ANSI X12 EDI 850 files, integrated directly into the validation pipeline (`POST /api/files/{file_id}/validate` and `POST /api/v1/files/{file_id}/validate`).
+
+---
+
+### Key Design Decisions
+
+1. **Partner-Scoped Composite Identity (`sender_id`, `receiver_id`, `transaction_id`):**
+   - Keys are normalized via `strip().upper()` without altering raw `Transaction` fields.
+   - Different trading partners using identical sequential IDs (e.g., `PO-1001`) do not collide falsely, while matching partners across formats (XML, CSV, JSON, EDI 850) are detected reliably.
+2. **EDI 850 Multi-ST & Sibling `PO1` Line Handling:**
+   - Enhanced `EDIParser` to extract multiple `ST..SE` blocks (`transaction_set_index` preserved in `raw_data`) while keeping single-ST behavior identical.
+   - Multiple `PO1` lines within the same `ST` envelope (`ISA13`, `GS06`, `ST02`, `transaction_set_index`) and `BEG03` are grouped as sibling line items, whereas separate `ST` blocks reusing the same `BEG03` are flagged as genuine `WITHIN_FILE` duplicates.
+3. **Database Traceability & Additive Migration (`002_phase8_duplicate_detection.py`):**
+   - Added indexed `transactions.normalized_transaction_id` for fast batched PostgreSQL `IN (...)` lookups without full-table scans.
+   - Extended `duplicate_records` with nullable traceability columns (`original_transaction_record_id`, `duplicate_transaction_record_id`, `original_file_id`, `duplicate_file_id`, `original_source_location`, `source_location`, `details`).
+4. **Concurrency & Idempotency Safeguards:**
+   - PostgreSQL `pg_advisory_xact_lock` serializes concurrent validations sharing identical normalized transaction IDs.
+   - Re-validating the same file (`run_number > 1`) reuses stored `Transaction` rows and avoids creating redundant `DuplicateRecord` rows.
+   - Original `Transaction` and `UploadedFile` records are never modified or deleted.
+
+---
+
+### Files Created & Modified
+
+- **Created:**
+  - `backend/alembic/versions/002_phase8_duplicate_detection.py` — Additive Alembic migration.
+  - `backend/app/schemas/duplicate.py` — Duplicate record item, summary, file report, and cross-file listing schemas.
+  - `backend/app/validators/duplicate_detector.py` — `DuplicateDetector`, partner-scoped composite identity builder, and EDI `ST` envelope grouping.
+  - `backend/app/services/duplicate_service.py` — `DuplicateService` for cross-file queries, advisory locks, idempotent persistence, and retrieval.
+  - `backend/app/api/routes/duplicates.py` — `GET /duplicates` cross-file listing route.
+  - `backend/tests/test_duplicate_detector.py` — 8 unit tests.
+  - `backend/tests/test_duplicate_cross_file.py` — 6 cross-file, re-validation, and concurrency tests.
+  - `backend/tests/test_duplicate_api.py` — 5 multi-format API, retrieval, and rollback tests.
+- **Modified:**
+  - `backend/app/parsers/edi_parser.py` — Multi-ST support (`transaction_set_index`).
+  - `backend/app/models/transaction.py` & `backend/app/models/duplicate_record.py` — Normalized key and traceability columns/relationships.
+  - `backend/app/schemas/validation.py` & `backend/app/services/validation_service.py` — Integrated Phase 8 duplicate detection inside `validate_file`.
+  - `backend/app/api/routes/files.py`, `backend/app/api/routes/__init__.py`, `backend/app/api/v1.py`, `backend/app/main.py` — Added `GET /{file_id}/duplicates` and mounted `/api/duplicates` + `/api/v1/duplicates`.
+  - `backend/app/schemas/__init__.py`, `backend/app/services/__init__.py`, `backend/app/validators/__init__.py` — Exported Phase 8 symbols.
+
+---
+
+### Verification Summary
+
+- **Phase 8 Test Suites:** `19 / 19` passed (`test_duplicate_detector.py`, `test_duplicate_cross_file.py`, `test_duplicate_api.py`).
+- **Full Regression Suite (Phases 1–8):** `212 / 212` passed.
+- **Live PostgreSQL 16.2 Acceptance Verification:** Verified Alembic migration `002_phase8_duplicate_detection (head)`, File A (`TXN001` unique) -> File B (`TXN002` unique, `TXN001` `CROSS_FILE`), original `Transaction` preservation, `DuplicateRecord` persistence, re-validation idempotency, partner isolation, within-file detection, and API retrieval.
+
+---
+
 ## Phase 7 — Transaction Validation Engine
 
 **Status:** ✅ COMPLETE  

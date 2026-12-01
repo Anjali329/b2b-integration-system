@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.duplicate import DuplicateDetectionSummary, DuplicateRecordItem
 from app.schemas.transaction import (
     CommonTransaction,
     ParsingErrorDetail,
@@ -97,6 +98,14 @@ class FileValidationResponse(BaseModel):
     parsing_warnings: List[ParsingWarningDetail] = Field(
         default_factory=list,
         description="Parsing warnings emitted prior to business validation",
+    )
+    duplicate_summary: Optional[DuplicateDetectionSummary] = Field(
+        default=None,
+        description="Phase 8 duplicate transaction examination counts for this file",
+    )
+    duplicates: List[DuplicateRecordItem] = Field(
+        default_factory=list,
+        description="Duplicate transaction occurrences detected within or across files",
     )
 
 
