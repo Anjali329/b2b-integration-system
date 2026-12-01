@@ -1,0 +1,4 @@
+/* src/App.css — kept minimal; most styling is done with Tailwind utilities */
+#root {
+  min-height: 100vh;
+}

@@ -1,0 +1,14 @@
+/* src/index.css
+   ─────────────
+   Tailwind CSS base directives.
+   These three lines inject Tailwind's base reset, component classes,
+   and utility classes into the final CSS bundle.
+*/
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Global base styles */
+body {
+  @apply bg-gray-50 text-gray-900 antialiased;
+}
