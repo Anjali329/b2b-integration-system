@@ -27,6 +27,8 @@ from app.api.routes.health import router as health_router
 from app.api.routes.files import router as files_router
 from app.api.routes.duplicates import router as duplicates_router
 from app.api.routes.troubleshooting import router as troubleshooting_router
+from app.api.routes.history import router as history_router
+from app.api.routes.reports import router as reports_router
 
 # ── Initialize Logging ────────────────────────────────────────────────────────
 setup_logging(settings.LOG_LEVEL)
@@ -112,11 +114,13 @@ app.add_middleware(
 # 1. Versioned API: /api/v1/* (e.g. /api/v1/health, /api/v1/system/*, /api/v1/files/*)
 app.include_router(api_v1_router, prefix=settings.API_V1_STR)
 
-# 2. Phase 1 & Direct Route Compatibility: /api/health, /api/files/*, /api/duplicates, /api/troubleshooting
+# 2. Phase 1 & Direct Route Compatibility: /api/health, /api/files/*, /api/duplicates, /api/troubleshooting, /api/history, /api/reports
 app.include_router(health_router, prefix="/api")
 app.include_router(files_router, prefix="/api/files")
 app.include_router(duplicates_router, prefix="/api/duplicates")
 app.include_router(troubleshooting_router, prefix="/api/troubleshooting")
+app.include_router(history_router, prefix="/api/history")
+app.include_router(reports_router, prefix="/api/reports")
 
 
 # ── Root Welcome Endpoint ─────────────────────────────────────────────────────

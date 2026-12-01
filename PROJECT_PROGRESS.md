@@ -2,6 +2,59 @@
 
 ---
 
+## Phase 10 — Reports and Transaction History
+
+**Status:** ✅ COMPLETE  
+**Date Completed:** 2026-12-01
+
+---
+
+### Overview of Phase 10
+
+Phase 10 implemented a read-only **Reports and Transaction History** module providing paginated, filtered, sorted historical views of uploaded files, extracted transactions, duplicate records, persisted validation reports, processing summaries, and CSV/JSON exports without mutating database state or triggering reruns.
+
+---
+
+### Key Design Decisions
+
+1. **Honest Status Representation:**
+   - Separates `upload_status`, `parsing_status="NOT_TRACKED"` (since `/parse` is stateless and unpersisted in Phases 5–6), `latest_validation_status` (`PASSED`, `FAILED`, `WARNINGS`, or `NOT_VALIDATED`), and `duplicate_status` (`DUPLICATES_FOUND`, `NO_DUPLICATES`, `NOT_EVALUATED`).
+2. **Historical Preservation & Join-Safe Aggregations:**
+   - All `ValidationRun` history is preserved (`validation_run_count`, `run_history`), clearly distinguishing the latest validation run from prior runs.
+   - Separate grouped SQL queries (`app/reports/aggregations.py`) prevent SQL join count inflation across files, transactions, errors, and duplicates.
+3. **Partner-Scoped Transaction & Error Correlation:**
+   - Preserves distinct `(sender_id, receiver_id, transaction_id)` transaction records and correlates `ValidationError` rows using the parent file's latest run, row status, EDI `po_line_number`, and field consistency (`error_matches_transaction_row`).
+4. **Timezone-Aware UTC Filtering & Export Parity:**
+   - Date-only `start_date` normalizes to `00:00:00+00:00` and `end_date` to `23:59:59.999999+00:00` (inclusive midnight handling).
+   - `GET /reports/export` reuses exact `HistoryService` filter builders, supports CSV and JSON, enforces `max_rows` (cap `5000`), and communicates truncation via headers (`X-Export-Truncated`, `X-Export-Limit`, `X-Export-Total-Matching`) and JSON metadata (`limit_reached`).
+
+---
+
+### Files Created & Modified
+
+- **Created:**
+  - `backend/app/schemas/reports.py` — Pagination, file history, transaction history/detail, validation report, duplicate history, and processing summary schemas.
+  - `backend/app/reports/aggregations.py` — UTC date-range parser, pagination helper, join-safe latest-run loader, and transaction error matcher.
+  - `backend/app/services/history_service.py` — Read-only `HistoryService` (`get_file_history`, `get_transaction_history`, `get_transaction_detail`, `get_duplicate_history`).
+  - `backend/app/services/report_service.py` — Read-only `ReportService` (`get_validation_report_for_file`, `get_validation_report_for_run`, `get_processing_summary`, `export_report`).
+  - `backend/app/api/routes/history.py` — `GET /files`, `GET /transactions`, `GET /transactions/{transaction_record_id}`, `GET /duplicates`.
+  - `backend/app/api/routes/reports.py` — `GET /validation/files/{file_id}`, `GET /validation/runs/{run_id}`, `GET /summary`, `GET /export`.
+  - `backend/tests/test_history_api.py` — 7 history, partner correlation, midnight UTC filtering, pagination, and integrity tests.
+  - `backend/tests/test_reports_api.py` — 4 validation report, summary, and CSV/JSON export tests.
+- **Modified:**
+  - `backend/app/reports/__init__.py`, `backend/app/schemas/__init__.py`, `backend/app/services/__init__.py` — Package exports.
+  - `backend/app/api/routes/__init__.py`, `backend/app/api/v1.py`, `backend/app/main.py` — Mounted `/api/history`, `/api/v1/history`, `/api/reports`, `/api/v1/reports`.
+
+---
+
+### Verification Summary
+
+- **Phase 10 Test Suites:** `11 / 11` passed (`test_history_api.py`, `test_reports_api.py`).
+- **Full Regression Suite (Phases 1–10):** `239 / 239` passed.
+- **Live PostgreSQL 16.2 Verification:** Verified file/transaction/duplicate history, validation reports, processing summaries, and CSV/JSON export limit headers against `b2b_validator`.
+
+---
+
 ## Phase 9 — Transaction Troubleshooting Engine
 
 **Status:** ✅ COMPLETE  

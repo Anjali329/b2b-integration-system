@@ -43,6 +43,20 @@ from app.schemas.troubleshooting import (
     TroubleshootingRuleCatalogItem,
     TroubleshootingSummary,
 )
+from app.schemas.reports import (
+    DuplicateHistoryItem,
+    DuplicateHistoryResponse,
+    FileHistoryItem,
+    FileHistoryResponse,
+    LabelCount,
+    PaginationMeta,
+    ProcessingSummaryResponse,
+    TransactionHistoryDetailResponse,
+    TransactionHistoryItem,
+    TransactionHistoryResponse,
+    ValidationReportResponse,
+    ValidationRunOverview,
+)
 
 __all__ = [
     "DatabaseHealthResponse",
@@ -77,4 +91,16 @@ __all__ = [
     "TroubleshootingGuidanceItem",
     "TroubleshootingRuleCatalogItem",
     "TroubleshootingSummary",
+    "PaginationMeta",
+    "FileHistoryItem",
+    "FileHistoryResponse",
+    "TransactionHistoryItem",
+    "TransactionHistoryDetailResponse",
+    "TransactionHistoryResponse",
+    "ValidationRunOverview",
+    "LabelCount",
+    "ValidationReportResponse",
+    "DuplicateHistoryItem",
+    "DuplicateHistoryResponse",
+    "ProcessingSummaryResponse",
 ]
